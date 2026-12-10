@@ -114,9 +114,9 @@ svg{display:block}
   -webkit-mask-image:linear-gradient(transparent 0,#000 14%,#000 78%,transparent 100%);
           mask-image:linear-gradient(transparent 0,#000 14%,#000 78%,transparent 100%)}
 #ptext{padding:0 26px 90vh;padding-top:calc(var(--ph-px,300px) * .3);font:600 var(--fs,34px)/1.32 -apple-system,"SF Pro Display",system-ui,sans-serif;
-  letter-spacing:-.01em;transform:translateY(var(--y,0));will-change:transform;white-space:pre-wrap;overflow-wrap:break-word;
+  letter-spacing:-.01em;transform:translate3d(0,var(--y,0),0);will-change:transform;white-space:pre-wrap;overflow-wrap:break-word;
   text-shadow:0 1px 12px rgba(0,0,0,.35)}
-#prompt.flip #ptext{transform:translateY(var(--y,0)) scaleX(-1)}
+#prompt.flip #ptext{transform:translate3d(0,var(--y,0),0) scaleX(-1)}
 #guide{position:absolute;left:8px;top:30%;width:4px;height:calc(var(--fs,34px) * 1.1);transform:translateY(-15%);border-radius:2px;
   background:rgba(255,255,255,.25);transition:background .3s}
 #rec.listening #guide{background:var(--amber);box-shadow:0 0 0 0 rgba(255,181,71,.6);animation:breathe 1.6s var(--ease) infinite}
@@ -189,6 +189,9 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;heigh
 .review-bar .pill{flex:1;justify-content:center;height:52px;border-radius:26px;font-size:17px}
 .review-head{position:absolute;top:calc(var(--safe-t) + 10px);left:0;right:0;text-align:center;font-weight:600;font-size:15px;
   color:var(--text-2);pointer-events:none}
+.shot-pills{display:flex;justify-content:center;gap:8px;padding:10px 16px 0;flex-wrap:wrap}
+.shot-pills button{height:32px;padding:0 14px;border-radius:16px;font-size:14px;font-weight:600;background:var(--surface-2);color:var(--text-2)}
+.shot-pills button.on{background:var(--amber);color:var(--amber-ink)}
 
 #msg{position:fixed;z-index:20;left:50%;top:calc(var(--safe-t) + 60px);transform:translate(-50%,-8px);opacity:0;
   width:max-content;max-width:calc(100% - 32px);padding:12px 16px;border-radius:16px;font-size:15px;text-align:center;
@@ -288,7 +291,11 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;heigh
         <input type="range" id="sDim" min="0" max="90" step="5"></div>
     </div>
     <div class="set-group">
-      <label class="set"><span class="lbl">Start listening when I hit record<small>The script only moves when you speak. Drag it to jump.</small></span>
+      <div class="set"><span class="lbl">Scroll mode<small>Voice follows your words; Steady scrolls smoothly at a set pace.</small></span>
+        <div class="seg" id="sMode"><button data-v="voice">Voice</button><button data-v="steady">Steady</button></div></div>
+      <div class="set slider hidden" id="speedRow"><div class="top-line"><span>Scroll speed</span><output id="oSpeed"></output></div>
+        <input type="range" id="sSpeed" min="15" max="120" step="5"></div>
+      <label class="set"><span class="lbl">Start scrolling when I hit record<small>Drag the script anytime to jump.</small></span>
         <input type="checkbox" class="switch" id="sAuto"></label>
       <label class="set"><span class="lbl">3-second countdown</span><input type="checkbox" class="switch" id="sCount"></label>
       <label class="set"><span class="lbl">Mirror text<small>For a teleprompter glass rig</small></span><input type="checkbox" class="switch" id="sFlip"></label>
@@ -309,6 +316,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;heigh
 <section id="review" class="hidden">
   <video id="playback" playsinline controls></video>
   <div class="review-head" id="reviewHead">Your take</div>
+  <div class="shot-pills hidden" id="shotPills"></div>
   <div class="review-bar">
     <button class="pill quiet" id="discardBtn">Retake</button>
     <button class="pill solid" id="saveBtn">Save to Photos</button>
@@ -391,7 +399,7 @@ $('fileIn').onchange = async e => { const f = e.target.files[0]; if (!f) return;
 $('goBtn').onclick = () => { commitEditor(); if (!current.body.trim()) return toast('Add some words to your script first'); openRecorder(); };
 
 /* ---------------- Settings ---------------- */
-const S = Object.assign({ fs: 34, ph: 40, dim: 45, count: true, auto: true, flip: false, q: '720', shape: 'v', wide: false, mirror: false, zoom: null, facing: 'user' },
+const S = Object.assign({ fs: 34, ph: 40, dim: 45, count: true, auto: true, flip: false, q: '720', shape: 'v', wide: false, mirror: false, zoom: null, facing: 'user', mode: 'voice', speed: 45 },
                         store.get('settings', {}));
 const saveS = () => store.set('settings', S);
 function applyS(){
@@ -404,35 +412,53 @@ function applyS(){
   r.setProperty('--ph-px', (innerHeight * S.ph / 100) + 'px');
   $('prompt').classList.toggle('flip', S.flip);
   $('oFs').textContent = S.fs; $('oPh').textContent = S.ph + '%'; $('oDim').textContent = S.dim + '%';
-  [['sFs',22,64],['sPh',25,80],['sDim',0,90]].forEach(([id,lo,hi]) =>
+  $('oSpeed').textContent = S.speed + ' px/s';
+  $('speedRow').classList.toggle('hidden', S.mode !== 'steady');
+  [['sFs',22,64],['sPh',25,80],['sDim',0,90],['sSpeed',15,120]].forEach(([id,lo,hi]) =>
     $(id).style.setProperty('--p', ((+$(id).value - lo) / (hi - lo) * 100) + '%'));
   [...$('sQ').children].forEach(b => b.classList.toggle('on', b.dataset.v === S.q));
   [...$('sShape').children].forEach(b => b.classList.toggle('on', b.dataset.v === S.shape));
+  [...$('sMode').children].forEach(b => b.classList.toggle('on', b.dataset.v === S.mode));
   const z = $('sZoom'); z.style.setProperty('--p', ((z.value - z.min) / ((z.max - z.min) || 1) * 100) + '%');
   $('oZoom').textContent = (+z.value).toFixed(1) + '×';
+  updateMicBtnLabel();
 }
-[['sFs','fs'],['sPh','ph'],['sDim','dim']].forEach(([id,k]) => { $(id).value = S[k];
-  $(id).oninput = e => { S[k] = +e.target.value; applyS(); saveS(); if (k !== 'dim') reanchor(); }; });
+[['sFs','fs'],['sPh','ph'],['sDim','dim'],['sSpeed','speed']].forEach(([id,k]) => { $(id).value = S[k];
+  $(id).oninput = e => { S[k] = +e.target.value; applyS(); saveS(); if (k !== 'dim' && k !== 'speed') reanchor(); }; });
 [['sCount','count'],['sAuto','auto'],['sFlip','flip'],['sWide','wide'],['sMirror','mirror']].forEach(([id,k]) => { $(id).checked = S[k];
   $(id).onchange = e => { S[k] = e.target.checked; applyS(); saveS(); if (k === 'wide' && !recording) startCam(); }; });
-$('sShape').onclick = e => { const v = e.target.dataset?.v; if (!v || v === S.shape || recording) return; S.shape = v; saveS(); applyS(); reanchor(); };
+$('sShape').onclick = e => { const v = e.target.dataset?.v; if (!v || v === S.shape || recording) return; S.shape = v; saveS(); applyS(); startCam(); reanchor(); };
 $('sQ').onclick = e => { const v = e.target.dataset?.v; if (!v || v === S.q) return; S.q = v; saveS(); applyS(); if (!recording) startCam(); };
+$('sMode').onclick = e => { const v = e.target.dataset?.v; if (!v || v === S.mode) return;
+  const wasOn = listening; if (wasOn) setListen(false);
+  S.mode = v; saveS(); applyS(); if (wasOn) setListen(true); };
 const setSheet = open => { $('sheet').classList.toggle('open', open); $('scrim').classList.toggle('open', open); };
 $('setBtn').onclick = () => { camInfo(); setSheet(true); };
 $('sheetDone').onclick = $('scrim').onclick = () => setSheet(false);
 
 /* ---------------- Camera ---------------- */
-let stream = null;
+let stream = null, camGen = 0;
 async function startCam(){
+  const myGen = ++camGen;
   stopCam();
-  // Always ask for the sensor's full 4:3 picture; asking for 16:9 makes iPhone pick a cropped-in mode.
-  const video = { facingMode: S.facing, frameRate: { ideal: 30 }, width: { ideal: 1920 }, height: { ideal: 1440 } };
+  const short = S.q === '1080' ? 1080 : 720;
+  const wantW = S.wide ? Math.round(short * 4 / 3) : Math.round(short * 16 / 9);
+  const wantH = short;
+  const video = S.shape === 'h'
+    ? { facingMode: S.facing, frameRate: { ideal: 30, max: 30 }, width: { ideal: wantW }, height: { ideal: wantH } }
+    : { facingMode: S.facing, frameRate: { ideal: 30, max: 30 }, width: { ideal: wantH }, height: { ideal: wantW } };
+  // Disable heavy WebRTC echo cancellation / noise suppression DSP so voice sounds natural and stays in sync.
+  const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: true };
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video, audio: { echoCancellation: true, noiseSuppression: true } });
+    const next = await navigator.mediaDevices.getUserMedia({ video, audio });
+    if (myGen !== camGen) { next.getTracks().forEach(t => t.stop()); return; }
+    stream = next;
     await showCam();
+    if (myGen !== camGen) return;
     await zoomOut();
     $('cam').classList.add('live'); $('noCam').classList.add('hidden');
   } catch (e) {
+    if (myGen !== camGen) return;
     $('noCam').textContent = 'Camera is off. Allow camera and microphone for this app in Settings, then reopen it.';
     console.error(e);
   }
@@ -455,102 +481,175 @@ $('sZoom').oninput = async e => {
 };
 function camInfo(){
   const v = $('cam'), t = stream?.getVideoTracks()[0], st = t?.getSettings?.() || {};
-  $('camInfo').textContent = t ? `${v.videoWidth}×${v.videoHeight}` + (st.zoom ? ` · zoom ${(+st.zoom).toFixed(2)}` : '') : 'off';
+  const mode = canDirectRecord() ? 'direct' : 'canvas';
+  $('camInfo').textContent = t ? `${v.videoWidth}×${v.videoHeight}` + (st.zoom ? ` · ${(+st.zoom).toFixed(1)}×` : '') + ` · ${mode}` : 'off';
 }
 function showCam(){
   const v = $('cam'); v.srcObject = stream;
   return new Promise(r => { if (v.videoWidth) return r(); v.onloadedmetadata = () => r(); setTimeout(r, 1500); });
 }
-function stopCam(){ if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; $('cam').srcObject = null; $('cam').classList.remove('live'); }
+function stopCam(){
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; $('cam').srcObject = null; $('cam').classList.remove('live');
+}
 $('flipCamBtn').onclick = () => { if (recording) return; S.facing = S.facing === 'user' ? 'environment' : 'user'; saveS(); applyS(); startCam(); };
 
-/* ---------------- Prompter: scrolls down as you speak ---------------- */
+/* ---------------- Prompter: zero-reflow smooth scroll ---------------- */
 const pt = $('ptext');
-let y = 0, goal = 0, words = [], pos = 0;   // pos = index of the next word you'll say
+let y = 0, goal = 0, words = [], wordTops = [], wordBottoms = [], pos = 0;
+let cachedGuideY = 120, cachedMaxY = 0;
 
+function measurePrompt(){
+  const p = $('prompt');
+  cachedGuideY = p.clientHeight * 0.3;
+  cachedMaxY = Math.max(0, pt.scrollHeight - p.clientHeight * 0.7);
+  wordTops = words.map(w => w.offsetTop);
+  wordBottoms = words.map(w => w.offsetTop + w.offsetHeight);
+}
 function buildText(text){
-  pt.innerHTML = ''; words = [];
-  // Wrap each word in a span so we know where each one sits on screen
+  pt.innerHTML = ''; words = []; wordTops = []; wordBottoms = [];
   text.trim().split(/(\s+)/).forEach(tok => {
     if (!tok) return;
     if (/^\s+$/.test(tok)) { pt.append(tok); return; }
     const s = document.createElement('span'); s.textContent = tok;
     s.dataset.n = norm(tok); words.push(s); pt.append(s);
   });
+  measurePrompt();
   resetPos();
 }
 const NUM = ['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve',
   'thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen','twenty'];
 const norm = s => { s = s.toLowerCase().replace(/[’]/g, "'").replace(/[^\p{L}\p{N}']/gu, '');
   return /^\d+$/.test(s) && +s <= 20 ? NUM[+s] : s; };
-const guideY = () => $('prompt').clientHeight * 0.3;
-const maxY = () => Math.max(0, pt.scrollHeight - $('prompt').clientHeight * 0.7);
-function setY(){ y = Math.min(Math.max(0, y), maxY()); pt.style.setProperty('--y', -y + 'px'); }
 
-// Glide toward the goal; the goal only ever moves down, so the text never jumps back up on its own.
-let glideH = 0;
+function setY(){
+  y = Math.min(Math.max(0, y), cachedMaxY);
+  pt.style.setProperty('--y', (-y).toFixed(2) + 'px');
+}
+
+// Frame-rate-independent glide (identical smoothness on 60Hz and 120Hz ProMotion iPhones, zero DOM reads per frame).
+let glideH = 0, lastFrameT = 0;
+function stopMotion(){ cancelAnimationFrame(glideH); glideH = 0; lastFrameT = 0; }
 function glide(){
-  cancelAnimationFrame(glideH);
-  const step = () => { const d = goal - y;
-    if (Math.abs(d) < 0.5) { y = goal; setY(); return; }
-    y += d * 0.07; setY(); glideH = requestAnimationFrame(step); };
-  step();
+  if (glideH) return;
+  lastFrameT = performance.now();
+  const step = now => {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameT) / 1000));
+    lastFrameT = now;
+    if (S.mode === 'steady' && listening) {
+      y += S.speed * dt;
+      goal = y;
+      setY();
+      if (y >= cachedMaxY) { glideH = 0; setListen(false); return; }
+      glideH = requestAnimationFrame(step);
+      return;
+    }
+    const d = goal - y;
+    if (Math.abs(d) < 0.4) { y = goal; setY(); glideH = 0; return; }
+    y += d * (1 - Math.exp(-dt * 5.5));
+    setY();
+    glideH = requestAnimationFrame(step);
+  };
+  glideH = requestAnimationFrame(step);
 }
 function follow(){
-  const w = words[Math.min(words.length - 1, Math.max(0, Math.round(pos)))];
-  if (!w) return;
-  const target = Math.min(maxY(), w.offsetTop - guideY());
+  const idx = Math.min(words.length - 1, Math.max(0, Math.round(pos)));
+  if (idx < 0 || idx >= wordTops.length) return;
+  const target = Math.min(cachedMaxY, wordTops[idx] - cachedGuideY);
   if (target > goal) { goal = target; glide(); }
 }
-function resetPos(){ cancelAnimationFrame(glideH); y = goal = 0; pos = 0; setY(); }
-function reanchor(){ requestAnimationFrame(() => { goal = y = 0; follow(); y = goal; setY(); }); }
+function resetPos(){ stopMotion(); y = goal = 0; pos = 0; setY(); }
+function reanchor(){
+  requestAnimationFrame(() => {
+    measurePrompt();
+    goal = y = 0;
+    follow();
+    y = goal;
+    setY();
+  });
+}
 $('restartBtn').onclick = resetPos;
 
-// drag to jump around; listening carries on from the word at the guide line
+// Drag to jump around; listening carries on from the word at the guide line.
 let dragY = null;
-$('prompt').addEventListener('pointerdown', e => { dragY = e.clientY; cancelAnimationFrame(glideH); });
+$('prompt').addEventListener('pointerdown', e => { dragY = e.clientY; stopMotion(); });
 window.addEventListener('pointermove', e => { if (dragY == null) return;
   y -= e.clientY - dragY; dragY = e.clientY; setY(); });
-window.addEventListener('pointerup', () => { if (dragY == null) return; dragY = null;
-  goal = y; const line = y + guideY();
-  const i = words.findIndex(w => w.offsetTop + w.offsetHeight > line);
-  pos = i < 0 ? words.length : i; });
+window.addEventListener('pointerup', () => {
+  if (dragY == null) return;
+  dragY = null; goal = y;
+  const line = y + cachedGuideY;
+  const i = wordBottoms.findIndex(b => b > line);
+  pos = i < 0 ? words.length : i;
+  if (S.mode === 'steady' && listening) glide();
+});
 
-/* ---------------- Voice follow ---------------- */
+/* ---------------- Voice follow / Steady scroll ---------------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, listening = false;
+let rec = null, listening = false, voiceRestartTimer = 0, voiceErrCount = 0;
+
+function updateMicBtnLabel(){
+  const btn = $('micBtn');
+  btn.classList.toggle('on', listening);
+  if (S.mode === 'steady') {
+    btn.innerHTML = listening ? ICON.micOn + '<span>Scrolling</span>' : ICON.mic + '<span>Scroll</span>';
+  } else {
+    btn.innerHTML = listening ? ICON.micOn + '<span>Listening</span>' : ICON.mic + '<span>Listen</span>';
+  }
+}
 
 function setListen(on){
-  if (on && !SR) { toast('This browser can’t listen. Open the app from Safari, or drag the text to scroll.', 5000); on = false; }
+  if (on && S.mode === 'voice' && !SR) {
+    toast('Voice follow isn’t supported here — switched to Steady scroll.', 4000);
+    S.mode = 'steady'; saveS(); applyS();
+  }
   listening = on;
-  $('micBtn').classList.toggle('on', on);
-  $('micBtn').innerHTML = on ? ICON.micOn + '<span>Listening</span>' : ICON.mic + '<span>Listen</span>';
+  updateMicBtnLabel();
   $('rec').classList.toggle('listening', on);
-  on ? startVoice() : stopVoice();
+  if (S.mode === 'steady') {
+    stopVoice();
+    on ? glide() : stopMotion();
+  } else {
+    on ? startVoice() : stopVoice();
+  }
 }
 $('micBtn').onclick = () => setListen(!listening);
 
 function startVoice(){
-  if (rec) return;
+  clearTimeout(voiceRestartTimer);
+  if (rec || S.mode !== 'voice') return;
+  voiceErrCount = 0;
   rec = new SR(); rec.continuous = true; rec.interimResults = true; rec.lang = navigator.language || 'en-US';
   rec.onresult = e => {
-    // only the newest bits — iPhone often repeats earlier phrases in its results
+    voiceErrCount = 0;
     const r = e.results, n = r.length;
     onHeard((n > 1 ? r[n - 2][0].transcript + ' ' : '') + r[n - 1][0].transcript);
   };
-  rec.onend = () => { if (listening) try { rec.start(); } catch { rec = null; startVoice(); } }; // Safari stops every so often
-  rec.onerror = ev => {
-    if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-      toast('Speech recognition is blocked. Turn on Siri & Dictation in Settings, then tap Listen again.', 6000);
-      setListen(false);
-    } else if (ev.error === 'audio-capture') toast('The microphone is busy. Tap Listen to try again.');
+  rec.onend = () => {
+    rec = null;
+    if (!listening || S.mode !== 'voice') return;
+    // Throttled restart prevents iOS Safari from spinning in a tight CPU loop when the mic is busy.
+    const delay = Math.min(2000, 350 + voiceErrCount * 400);
+    voiceRestartTimer = setTimeout(() => { if (listening && S.mode === 'voice') startVoice(); }, delay);
   };
-  try { rec.start(); } catch {}
+  rec.onerror = ev => {
+    voiceErrCount++;
+    if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+      toast('Speech recognition is blocked. Turn on Siri & Dictation in Settings, or use Steady scroll.', 6000);
+      setListen(false);
+    } else if (voiceErrCount >= 4) {
+      toast('Voice follow paused so your recording stays smooth. Switch to Steady scroll in Display settings if needed.', 5000);
+      setListen(false);
+    }
+  };
+  try { rec.start(); } catch { rec = null; }
 }
-function stopVoice(){ if (rec) { rec.onend = null; try { rec.stop(); } catch {} } rec = null; }
+function stopVoice(){
+  clearTimeout(voiceRestartTimer);
+  if (rec) { rec.onend = null; rec.onerror = null; try { rec.stop(); } catch {} }
+  rec = null;
+}
 
-// Find where the last few words you said appear in the script just ahead of where you are, and
-// move there. Only exact runs of words count, so mishearings and ad-libs just make it wait.
 function onHeard(txt){
   const heard = txt.split(/\s+/).map(norm).filter(Boolean).slice(-4);
   if (!heard.length || !words.length) return;
@@ -566,37 +665,69 @@ function onHeard(txt){
   }
   if (best + 1 > pos) { pos = best + 1; follow(); }
 }
-window.__heard = onHeard; // handy for testing in a desktop browser
+window.__heard = onHeard;
 
-/* ---------------- Recording ---------------- */
-let recorder = null, chunks = [], recording = false, startT = 0, timerH = 0, lastBlob = null, lastMime = '';
+/* ---------------- Recording (Direct hardware path + clean multi-shot) ---------------- */
+let recorder = null, chunks = [], shotBlobs = [], shotUrls = [], activeShotIdx = 0;
+let recording = false, paused = false, shots = 0, elapsed = 0, segStart = 0, timerH = 0;
+let lastMime = '', countdownGen = 0, stoppingAction = null;
+
 function pickMime(){
   const opts = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
   return opts.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
 }
 async function countdown(){
-  if (!S.count) return;
+  if (!S.count) return true;
+  const myGen = ++countdownGen;
   const c = $('count'); c.classList.remove('hidden');
-  for (let n = 3; n > 0; n--) { c.innerHTML = `<span>${n}</span>`; await new Promise(r => setTimeout(r, 800)); }
+  for (let n = 3; n > 0; n--) {
+    if (myGen !== countdownGen) { c.classList.add('hidden'); return false; }
+    c.innerHTML = `<span>${n}</span>`;
+    await new Promise(r => setTimeout(r, 800));
+  }
   c.classList.add('hidden');
+  return myGen === countdownGen;
 }
-// The phone hands us the camera picture in whatever shape it likes; we copy every frame into a
-// canvas of a fixed shape (vertical or horizontal, see frameRatio), cropped from the center, and record
-// the canvas. That way the saved video is upright and framed exactly like the preview.
-const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
-let drawing = false;
-// Off by default so the picture shows the way it was really shot; when on, preview and video both flip.
+function cancelCountdown(){ countdownGen++; $('count').classList.add('hidden'); }
+
+const canvas = document.createElement('canvas');
+const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+let drawing = false, canvasStream = null, drawTimer = 0, lastDrawT = 0;
+
 const mirrored = () => S.mirror && S.facing === 'user';
-// height ÷ width of the saved video
 function frameRatio(){ return S.shape === 'h' ? (S.wide ? 3 / 4 : 9 / 16) : (S.wide ? 4 / 3 : 16 / 9); }
 function frameSize(){
   const short = S.q === '1080' ? 1080 : 720, r = frameRatio();
   return r < 1 ? [Math.round(short / r), short] : [short, Math.round(short * r)];
 }
-// Horizontal video needs the phone held sideways; holding it upright would crop the picture way in.
 function turnHint(){ $('turnHint').classList.toggle('hidden', !(S.shape === 'h' && innerHeight > innerWidth && !recording)); }
-function drawLoop(){
+
+// Record the raw hardware camera stream directly whenever it matches our framing & isn't mirrored.
+// This completely avoids main-thread canvas readbacks, lag, freezes, and audio/mouth desync on iPhone.
+function canDirectRecord(){
+  if (!stream || mirrored() || S.wide) return false;
+  const v = $('cam'), vw = v.videoWidth, vh = v.videoHeight;
+  if (!vw || !vh) return true;
+  const streamIsHorizontal = vw >= vh;
+  const wantHorizontal = S.shape === 'h';
+  return streamIsHorizontal === wantHorizontal;
+}
+
+function stopCanvasLoop(){
+  drawing = false;
+  cancelAnimationFrame(drawTimer);
+  drawTimer = 0;
+  if (canvasStream) {
+    canvasStream.getVideoTracks().forEach(t => t.stop());
+    canvasStream = null;
+  }
+}
+
+function drawLoop(now){
   if (!drawing) return;
+  drawTimer = requestAnimationFrame(drawLoop);
+  if (now - lastDrawT < 31) return; // cap at ~30fps so encoder & main thread stay cool
+  lastDrawT = now;
   const v = $('cam'), vw = v.videoWidth, vh = v.videoHeight, W = canvas.width, H = canvas.height;
   if (vw && vh) {
     const a = W / H; let sw = vw, sh = vh;
@@ -604,55 +735,141 @@ function drawLoop(){
     ctx.setTransform(mirrored() ? -1 : 1, 0, 0, 1, mirrored() ? W : 0, 0);
     ctx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, W, H);
   }
-  v.requestVideoFrameCallback ? v.requestVideoFrameCallback(drawLoop) : requestAnimationFrame(drawLoop);
 }
-function recordStream(){
+
+function buildRecordStream(){
+  stopCanvasLoop();
+  if (canDirectRecord()) return stream;
   [canvas.width, canvas.height] = frameSize();
-  drawing = true; drawLoop();
-  const out = canvas.captureStream(30);
+  drawing = true; lastDrawT = 0;
+  drawTimer = requestAnimationFrame(drawLoop);
+  canvasStream = canvas.captureStream(30);
+  const out = new MediaStream();
+  canvasStream.getVideoTracks().forEach(t => out.addTrack(t));
   stream.getAudioTracks().forEach(t => out.addTrack(t));
   return out;
 }
-// A take can have several shots: tap the center button to pause, move somewhere else, tap again to
-// keep going. The recorder just pauses in between, so Done gives one continuous video.
-let paused = false, shots = 0, elapsed = 0, segStart = 0;
+
+function beginSegmentRecorder(){
+  lastMime = pickMime();
+  chunks = [];
+  const recStream = buildRecordStream();
+  const opts = lastMime ? { mimeType: lastMime, videoBitsPerSecond: S.q === '1080' ? 8e6 : 5e6 } : undefined;
+  try { recorder = new MediaRecorder(recStream, opts); }
+  catch { recorder = new MediaRecorder(recStream); }
+  recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  recorder.onerror = () => {
+    stopCanvasLoop();
+    toast('Recording hit a camera error. Please try again.', 4500);
+    recording = paused = false;
+    stoppingAction = null;
+    clearInterval(timerH);
+    setListen(false);
+    takeUI();
+  };
+  recorder.onstop = () => {
+    stopCanvasLoop();
+    const type = (lastMime || chunks[0]?.type || 'video/mp4').split(';')[0];
+    if (chunks.length) shotBlobs.push(new Blob(chunks, { type }));
+    chunks = [];
+    const action = stoppingAction;
+    stoppingAction = null;
+    recorder = null;
+    if (action === 'finish') {
+      if (shotBlobs.length) showReview();
+      else toast('No video was captured — try recording a bit longer.');
+    } else if (action === 'pause') {
+      $('recBtn').disabled = false;
+      takeUI();
+    }
+  };
+  // Do NOT pass a timeslice (e.g. 1000ms) on iOS Safari MP4 MediaRecorder — letting the hardware
+  // encoder finalize cleanly prevents periodic keyframe stalls and choppy playback.
+  recorder.start();
+}
+
 async function startRec(){
   if (!stream) return toast('The camera isn’t on yet');
-  if (!window.MediaRecorder || !canvas.captureStream) return toast('This browser can’t record video');
-  // start listening inside the tap itself — Safari only allows the mic to start from a user gesture
-  if (S.auto && !listening) setListen(true);
+  if (!window.MediaRecorder) return toast('This browser can’t record video');
+  clearReviewMedia();
+  shotBlobs = [];
+  // Voice mode must start inside the user tap for iOS Safari; steady scroll starts right after countdown.
+  if (S.auto && S.mode === 'voice' && !listening) setListen(true);
   $('recBtn').disabled = true;
-  await countdown();
-  lastMime = pickMime(); chunks = [];
-  recorder = new MediaRecorder(recordStream(), lastMime ? { mimeType: lastMime, videoBitsPerSecond: S.q === '1080' ? 8e6 : 5e6 } : undefined);
-  recorder.ondataavailable = e => e.data && e.data.size && chunks.push(e.data);
-  recorder.onstop = showReview;
-  recorder.start(1000);
+  const ok = await countdown();
+  if (!ok || !stream) { $('recBtn').disabled = false; return; }
+  try {
+    beginSegmentRecorder();
+  } catch (e) {
+    console.error(e);
+    toast('Could not start recording. Try 720p or reload the app.', 4500);
+    $('recBtn').disabled = false;
+    return;
+  }
+  if (S.auto && S.mode === 'steady' && !listening) setListen(true);
   const mic = stream.getAudioTracks()[0];
-  if (mic) mic.onmute = () => { if (recording && !paused) toast('iPhone paused the microphone. If your take has no sound, turn off “Start listening when I hit record”.', 6000); };
+  if (mic) mic.onmute = () => { if (recording && !paused) toast('iPhone paused the microphone. Try Steady scroll in Display settings for uninterrupted audio.', 6000); };
   recording = true; paused = false; shots = 1; elapsed = 0; segStart = Date.now();
-  $('recBtn').disabled = false; timerH = setInterval(updTimer, 500); takeUI();
+  $('recBtn').disabled = false;
+  clearInterval(timerH);
+  timerH = setInterval(updTimer, 500);
+  takeUI();
 }
+
+// Each pause cleanly stops the current hardware-encoded shot instead of calling Safari's
+// buggy MediaRecorder.pause()/resume(), which caused progressive lag and lip-sync drift.
 function pauseRec(){
-  if (!recorder || paused) return;
-  if (!recorder.pause) return finishRec(); // very old browsers can't pause: just finish the take
-  recorder.pause(); paused = true; elapsed += Date.now() - segStart;
-  setListen(false); takeUI();
-}
-async function resumeRec(){
-  if (!recorder || !paused) return;
-  if (S.auto && !listening) setListen(true);
+  if (!recorder || paused || recorder.state !== 'recording') return;
+  paused = true;
+  elapsed += Date.now() - segStart;
+  setListen(false);
   $('recBtn').disabled = true;
-  await countdown();
-  recorder.resume(); paused = false; shots++; segStart = Date.now();
-  $('recBtn').disabled = false; takeUI();
+  stoppingAction = 'pause';
+  recorder.stop();
+  takeUI();
 }
-function finishRec(){
-  if (!recorder) return;
+
+async function resumeRec(){
+  if (!recording || !paused || stoppingAction) return;
+  if (S.auto && S.mode === 'voice' && !listening) setListen(true);
+  $('recBtn').disabled = true;
+  const ok = await countdown();
+  if (!ok || !stream) { $('recBtn').disabled = false; return; }
+  try {
+    beginSegmentRecorder();
+  } catch (e) {
+    console.error(e);
+    toast('Could not resume recording.', 4000);
+    $('recBtn').disabled = false;
+    return;
+  }
+  if (S.auto && S.mode === 'steady' && !listening) setListen(true);
+  paused = false; shots++; segStart = Date.now();
+  $('recBtn').disabled = false;
+  takeUI();
+}
+
+function finishRec(discard = false){
+  cancelCountdown();
+  if (!recording) return;
   if (!paused) elapsed += Date.now() - segStart;
-  recording = paused = false; recorder.stop(); drawing = false; setListen(false);
-  clearInterval(timerH); takeUI();
+  recording = paused = false;
+  setListen(false);
+  clearInterval(timerH);
+  takeUI();
+  const nextAction = discard ? 'discard' : 'finish';
+  if (stoppingAction) {
+    // Pause stop is already in flight; redirect its onstop handler without double-stopping.
+    stoppingAction = nextAction;
+  } else if (recorder && recorder.state === 'recording') {
+    stoppingAction = nextAction;
+    recorder.stop();
+  } else {
+    stopCanvasLoop();
+    if (!discard && shotBlobs.length) showReview();
+  }
 }
+
 function takeUI(){
   const live = recording && !paused, rb = $('recBtn');
   rb.classList.toggle('live', live);
@@ -671,45 +888,103 @@ function updTimer(){
   $('shotsT').textContent = shots > 1 || paused ? `· shot ${paused ? shots + 1 : shots}` : '';
 }
 $('recBtn').onclick = () => !recording ? startRec() : paused ? resumeRec() : pauseRec();
-$('doneBtn').onclick = finishRec;
+$('doneBtn').onclick = () => finishRec(false);
+
+/* ---------------- Review & Save ---------------- */
+function clearReviewMedia(){
+  const v = $('playback');
+  v.pause(); v.removeAttribute('src'); v.load();
+  shotUrls.forEach(u => URL.revokeObjectURL(u));
+  shotUrls = [];
+  activeShotIdx = 0;
+}
+
+function playShot(idx){
+  if (!shotUrls.length) return;
+  activeShotIdx = Math.max(0, Math.min(shotUrls.length - 1, idx));
+  const v = $('playback');
+  v.src = shotUrls[activeShotIdx];
+  v.play().catch(() => {});
+  [...$('shotPills').children].forEach((b, i) => b.classList.toggle('on', i === activeShotIdx));
+}
+
+$('playback').onended = () => {
+  if (activeShotIdx + 1 < shotUrls.length) playShot(activeShotIdx + 1);
+};
 
 function showReview(){
-  const type = (lastMime || chunks[0]?.type || 'video/mp4').split(';')[0];
-  lastBlob = new Blob(chunks, { type });
-  const v = $('playback'); if (v.src) URL.revokeObjectURL(v.src);
-  v.src = URL.createObjectURL(lastBlob);
-  $('reviewHead').textContent = fmt(elapsed) + (shots > 1 ? ` · ${shots} shots` : '');
+  clearReviewMedia();
+  shotUrls = shotBlobs.map(b => URL.createObjectURL(b));
+  const pills = $('shotPills');
+  pills.innerHTML = '';
+  if (shotUrls.length > 1) {
+    shotUrls.forEach((_, i) => {
+      const b = document.createElement('button');
+      b.textContent = `Shot ${i + 1}`;
+      b.onclick = () => playShot(i);
+      pills.append(b);
+    });
+    pills.classList.remove('hidden');
+    $('saveBtn').textContent = `Save ${shotUrls.length} Videos`;
+  } else {
+    pills.classList.add('hidden');
+    $('saveBtn').textContent = 'Save to Photos';
+  }
+  $('reviewHead').textContent = fmt(elapsed) + (shotUrls.length > 1 ? ` · ${shotUrls.length} shots` : '');
   $('review').classList.remove('hidden');
+  playShot(0);
 }
-$('discardBtn').onclick = () => { $('review').classList.add('hidden'); $('playback').pause(); resetPos(); };
+
+$('discardBtn').onclick = () => {
+  $('review').classList.add('hidden');
+  clearReviewMedia();
+  shotBlobs = [];
+  resetPos();
+};
+
 $('saveBtn').onclick = async () => {
-  if (!lastBlob) return;
-  const ext = lastBlob.type.includes('webm') ? 'webm' : 'mp4';
-  const name = (current?.title || 'take').replace(/[^\w-]+/g, '_') + '_' + new Date().toISOString().slice(0,16).replace(/[:T]/g,'-') + '.' + ext;
-  const file = new File([lastBlob], name, { type: lastBlob.type });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return; }
+  if (!shotBlobs.length) return;
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  const base = (current?.title || 'take').replace(/[^\w-]+/g, '_');
+  const files = shotBlobs.map((blob, i) => {
+    const ext = blob.type.includes('webm') ? 'webm' : 'mp4';
+    const suffix = shotBlobs.length > 1 ? `_shot${i + 1}` : '';
+    return new File([blob], `${base}_${stamp}${suffix}.${ext}`, { type: blob.type });
+  });
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files }); return; }
     catch (e) { if (e.name === 'AbortError') return; }
   }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(lastBlob); a.download = name;
-  document.body.append(a); a.click(); a.remove();
+  files.forEach(file => {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url; a.download = file.name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  });
 };
 
 /* ---------------- Open / close recorder ---------------- */
 let wake = null;
+async function requestWake(){ try { wake = await navigator.wakeLock?.request('screen'); } catch {} }
 async function openRecorder(){
   $('home').classList.add('hidden'); $('rec').classList.remove('hidden');
   applyS(); setListen(false); buildText(current.body);
   $('noCam').textContent = 'Waiting for camera…'; $('noCam').classList.remove('hidden');
   await startCam();
-  try { wake = await navigator.wakeLock?.request('screen'); } catch {}
+  await requestWake();
 }
 $('closeBtn').onclick = () => {
   if (recording && !confirm('Stop recording and throw this take away?')) return;
-  if (recording) { recorder.onstop = null; finishRec(); }
-  setListen(false); stopCam(); setSheet(false); wake?.release?.(); wake = null;
+  cancelCountdown();
+  if (recording) finishRec(true);
+  setListen(false); stopCam(); setSheet(false); clearReviewMedia(); shotBlobs = [];
+  wake?.release?.(); wake = null;
   $('rec').classList.add('hidden'); $('home').classList.remove('hidden'); show('libView'); renderList();
 };
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !$('rec').classList.contains('hidden')) requestWake();
+});
 addEventListener('resize', () => { if (!$('rec').classList.contains('hidden')) { applyS(); reanchor(); } });
 addEventListener('orientationchange', () => setTimeout(() => { if (!$('rec').classList.contains('hidden')) { applyS(); reanchor(); } }, 300));
 
